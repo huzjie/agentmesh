@@ -1,0 +1,38 @@
+{
+  "name": "@agentmesh/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript SDK for AgentMesh - Enterprise Multi-Agent Cross-Session Orchestration Platform",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "test": "node --test dist/__tests__"
+  },
+  "keywords": [
+    "agentmesh",
+    "multi-agent",
+    "orchestration",
+    "llm",
+    "ai",
+    "agents",
+    "workflow"
+  ],
+  "license": "Apache-2.0",
+  "dependencies": {
+    "axios": "^1.7.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.10",
+    "typescript": "^5.5.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
