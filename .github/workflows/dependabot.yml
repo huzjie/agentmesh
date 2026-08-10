@@ -1,0 +1,20 @@
+name: Dependabot Updates
+on:
+  schedule:
+    - cron: "0 8 * * 1"  # Every Monday at 8:00 UTC
+
+jobs:
+  dependabot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-tools
+      - run: pip-compile --upgrade pyproject.toml -o requirements-lock.txt
+      - uses: peter-evans/create-pull-request@v6
+        with:
+          title: "chore: update Python dependencies"
+          branch: dependabot/pip-updates
+          commit-message: "chore: update Python dependencies"

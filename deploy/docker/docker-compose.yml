@@ -1,0 +1,91 @@
+# AgentMesh Docker Compose — Full stack deployment
+
+version: "3.9"
+
+services:
+  # PostgreSQL with pgvector extension
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: agentmesh-postgres
+    environment:
+      POSTGRES_USER: agentmesh
+      POSTGRES_PASSWORD: agentmesh
+      POSTGRES_DB: agentmesh
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentmesh"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agentmesh-net
+
+  # Redis for message bus
+  redis:
+    image: redis:7-alpine
+    container_name: agentmesh-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agentmesh-net
+
+  # AgentMesh API Server
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+    container_name: agentmesh-api
+    ports:
+      - "8000:8000"
+    environment:
+      AGENTMESH_ENV: production
+      AGENTMESH_DATABASE__URL: postgresql+asyncpg://agentmesh:agentmesh@postgres:5432/agentmesh
+      AGENTMESH_REDIS__URL: redis://redis:6379/0
+      AGENTMESH_JWT_SECRET: change-me-in-production-use-a-strong-secret
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - agentmesh-net
+
+  # AgentMesh Dashboard (React frontend)
+  dashboard:
+    build:
+      context: ../src/agentmesh/web
+      dockerfile: Dockerfile
+    container_name: agentmesh-dashboard
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+    networks:
+      - agentmesh-net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  agentmesh-net:
+    driver: bridge

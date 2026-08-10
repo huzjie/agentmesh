@@ -1,0 +1,16 @@
+# AgentMesh development dependencies
+#
+# Install with: pip install -r requirements-dev.txt
+# (the same set is declared under [project.optional-dependencies] dev in pyproject.toml)
+
+pytest>=8.0
+pytest-asyncio>=0.24
+pytest-cov>=5.0
+pytest-xdist>=3.6
+httpx>=0.27
+ruff>=0.6
+black>=24.0
+isort>=5.13
+mypy>=1.11
+pre-commit>=3.8
+coverage>=7.6

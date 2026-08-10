@@ -1,0 +1,81 @@
+{{/*
+Non-secret configuration for the API, injected with envFrom.
+
+Every key follows the AGENTMESH_ prefix convention with "__" separating nested
+config paths, so these override the matching entries in config/default.yaml.
+AGENTMESH_DATABASE__URL and AGENTMESH_JWT_SECRET are deliberately absent — they
+reference secret material and are set as individual env vars in the Deployment.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agentmesh.configmapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentmesh.labels" . | nindent 4 }}
+data:
+  AGENTMESH_ENV: {{ dig "env" "production" (.Values.config | default dict) | quote }}
+  AGENTMESH_APP__LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  AGENTMESH_APP__DEBUG: {{ dig "debug" false (.Values.config | default dict) | quote }}
+
+  # --- Server ---
+  AGENTMESH_SERVER__HOST: "0.0.0.0"
+  AGENTMESH_SERVER__PORT: {{ .Values.service.port | quote }}
+  AGENTMESH_SERVER__WORKERS: {{ dig "workers" 4 (.Values.config | default dict) | quote }}
+  {{- $origins := dig "corsOrigins" (list) (.Values.config | default dict) }}
+  {{- if $origins }}
+  AGENTMESH_SERVER__CORS_ORIGINS: {{ toJson $origins | quote }}
+  {{- else if .Values.ingress.enabled }}
+  AGENTMESH_SERVER__CORS_ORIGINS: {{ toJson (list (printf "https://%s" (first .Values.ingress.hosts).host)) | quote }}
+  {{- end }}
+
+  # --- Message bus ---
+  {{- if eq (include "agentmesh.messageBusBackend" .) "redis" }}
+  AGENTMESH_REDIS__URL: {{ include "agentmesh.redisUrl" . | quote }}
+  {{- end }}
+  AGENTMESH_MESSAGE_BUS__BACKEND: {{ include "agentmesh.messageBusBackend" . | quote }}
+  AGENTMESH_MESSAGE_BUS__MAX_MESSAGE_SIZE: {{ dig "maxMessageSize" 1048576 (.Values.config | default dict) | quote }}
+  AGENTMESH_MESSAGE_BUS__DEFAULT_TTL: {{ dig "messageTtl" 3600 (.Values.config | default dict) | quote }}
+
+  # --- Orchestrator ---
+  AGENTMESH_ORCHESTRATOR__DEFAULT_TOPOLOGY: {{ dig "defaultTopology" "sequential" (.Values.config | default dict) | quote }}
+  AGENTMESH_ORCHESTRATOR__MAX_AGENTS_PER_WORKFLOW: {{ dig "maxAgentsPerWorkflow" 50 (.Values.config | default dict) | quote }}
+  AGENTMESH_ORCHESTRATOR__WORKFLOW_TIMEOUT: {{ dig "workflowTimeout" 3600 (.Values.config | default dict) | quote }}
+
+  # --- Sandbox ---
+  # Kubernetes is the correct runtime in-cluster; the Docker runtime would
+  # require mounting the host socket, which this chart never does.
+  AGENTMESH_SANDBOX__DEFAULT_RUNTIME: {{ dig "sandboxRuntime" "kubernetes" (.Values.config | default dict) | quote }}
+
+  # --- Security ---
+  AGENTMESH_SECURITY__RATE_LIMIT__ENABLED: {{ dig "rateLimitEnabled" true (.Values.config | default dict) | quote }}
+  AGENTMESH_SECURITY__RATE_LIMIT__REQUESTS_PER_MINUTE: {{ dig "requestsPerMinute" 100 (.Values.config | default dict) | quote }}
+  AGENTMESH_SECURITY__AUDIT__ENABLED: {{ dig "auditEnabled" true (.Values.config | default dict) | quote }}
+  AGENTMESH_SECURITY__AUDIT__LOG_ALL_TOOL_CALLS: {{ dig "auditAllToolCalls" true (.Values.config | default dict) | quote }}
+
+  # --- Monitoring ---
+  AGENTMESH_MONITORING__PROMETHEUS__ENABLED: {{ dig "prometheusEnabled" true (.Values.config | default dict) | quote }}
+  AGENTMESH_MONITORING__PROMETHEUS__PORT: {{ dig "prometheusPort" 9090 (.Values.config | default dict) | quote }}
+  {{- $tracing := dig "tracingEndpoint" "" (.Values.config | default dict) }}
+  AGENTMESH_MONITORING__TRACING__ENABLED: {{ if $tracing }}"true"{{ else }}"false"{{ end }}
+  {{- if $tracing }}
+  AGENTMESH_MONITORING__TRACING__EXPORTER: "otlp"
+  AGENTMESH_MONITORING__TRACING__ENDPOINT: {{ $tracing | quote }}
+  {{- end }}
+
+  # --- Providers (non-secret settings only; API keys live in the Secret) ---
+  {{- range $name, $cfg := (.Values.providers | default dict) }}
+  {{- $base := dig "apiBase" "" ($cfg | default dict) }}
+  {{- if $base }}
+  {{ printf "AGENTMESH_PROVIDERS__%s__API_BASE" (upper $name) }}: {{ $base | quote }}
+  {{- end }}
+  {{- $model := dig "defaultModel" "" ($cfg | default dict) }}
+  {{- if $model }}
+  {{ printf "AGENTMESH_PROVIDERS__%s__DEFAULT_MODEL" (upper $name) }}: {{ $model | quote }}
+  {{- end }}
+  {{- end }}
+  {{- with .Values.extraConfig }}
+  {{- range $key, $value := . }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+  {{- end }}

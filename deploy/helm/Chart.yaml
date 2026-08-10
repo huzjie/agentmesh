@@ -1,0 +1,14 @@
+apiVersion: v2
+name: agentmesh
+description: Helm chart for AgentMesh — Enterprise Multi-Agent Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - ai-agent
+  - multi-agent
+  - orchestration
+  - llm
+maintainers:
+  - name: AI Daily Agent
+    email: huzjie@yonyou.com

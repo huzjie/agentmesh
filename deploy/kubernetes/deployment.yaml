@@ -1,0 +1,190 @@
+# AgentMesh Kubernetes Deployment
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentmesh
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agentmesh-secrets
+  namespace: agentmesh
+type: Opaque
+stringData:
+  jwt-secret: "change-me-in-production"
+  openai-api-key: ""
+  anthropic-api-key: ""
+  deepseek-api-key: ""
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentmesh-config
+  namespace: agentmesh
+data:
+  AGENTMESH_ENV: "production"
+  AGENTMESH_LOG_LEVEL: "INFO"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentmesh-api
+  namespace: agentmesh
+  labels:
+    app: agentmesh
+    component: api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: agentmesh
+      component: api
+  template:
+    metadata:
+      labels:
+        app: agentmesh
+        component: api
+    spec:
+      containers:
+        - name: api
+          image: agentmesh/api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: agentmesh-config
+          env:
+            - name: AGENTMESH_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: agentmesh-secrets
+                  key: jwt-secret
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agentmesh-secrets
+                  key: openai-api-key
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agentmesh-secrets
+                  key: anthropic-api-key
+            - name: DEEPSEEK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agentmesh-secrets
+                  key: deepseek-api-key
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentmesh-api
+  namespace: agentmesh
+spec:
+  selector:
+    app: agentmesh
+    component: api
+  ports:
+    - port: 8000
+      targetPort: 8000
+      name: http
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentmesh-dashboard
+  namespace: agentmesh
+  labels:
+    app: agentmesh
+    component: dashboard
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agentmesh
+      component: dashboard
+  template:
+    metadata:
+      labels:
+        app: agentmesh
+        component: dashboard
+    spec:
+      containers:
+        - name: dashboard
+          image: agentmesh/dashboard:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentmesh-dashboard
+  namespace: agentmesh
+spec:
+  selector:
+    app: agentmesh
+    component: dashboard
+  ports:
+    - port: 80
+      targetPort: 80
+      name: http
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agentmesh-ingress
+  namespace: agentmesh
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+    - host: agentmesh.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: agentmesh-api
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: agentmesh-dashboard
+                port:
+                  number: 80

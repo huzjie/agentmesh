@@ -1,0 +1,120 @@
+{{- if .Values.ingress.enabled }}
+{{/*
+Routing:
+  /api  -> API service   (REST under /api/v1/...)
+  /ws   -> API service   (WebSocket, long-lived connections)
+  /     -> dashboard     (SPA), or the API when the dashboard is disabled
+
+No rewrite-target annotation is set: the API already serves its routes under
+/api/v1, so rewriting would strip the prefix and produce 404s.
+*/}}
+{{- $apiSvc := include "agentmesh.api.fullname" . }}
+{{- $apiPort := .Values.service.port }}
+{{- $dashboardEnabled := .Values.dashboard.enabled }}
+{{- $dashSvc := include "agentmesh.dashboard.fullname" . }}
+{{- $dashPort := dig "service" "port" 80 (.Values.dashboard | default dict) }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "agentmesh.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentmesh.labels" . | nindent 4 }}
+  annotations:
+    {{- if eq .Values.ingress.className "nginx" }}
+    # WebSocket connections at /ws are long-lived; the nginx default of 60s
+    # would sever them. Sticky sessions keep a reconnecting client on the pod
+    # that owns its session state.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: {{ dig "proxyReadTimeout" 3600 .Values.ingress | quote }}
+    nginx.ingress.kubernetes.io/proxy-send-timeout: {{ dig "proxySendTimeout" 3600 .Values.ingress | quote }}
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ dig "proxyBodySize" "8m" .Values.ingress | quote }}
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: {{ printf "%s-affinity" (include "agentmesh.name" .) | quote }}
+    nginx.ingress.kubernetes.io/session-cookie-path: "/ws"
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          # --- API ---
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $apiSvc }}
+                port:
+                  number: {{ $apiPort }}
+          # --- WebSocket ---
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $apiSvc }}
+                port:
+                  number: {{ $apiPort }}
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                {{- if $dashboardEnabled }}
+                name: {{ $dashSvc }}
+                port:
+                  number: {{ $dashPort }}
+                {{- else }}
+                name: {{ $apiSvc }}
+                port:
+                  number: {{ $apiPort }}
+                {{- end }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- if dig "internal" "enabled" false (.Values.ingress | default dict) }}
+---
+{{/*
+Optional internal-only ingress exposing the operational endpoints that must not
+be reachable from the public internet: /health, /metrics, /docs, /openapi.json
+and /api/v1/audit.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ printf "%s-internal" (include "agentmesh.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentmesh.labels" . | nindent 4 }}
+  {{- with dig "internal" "annotations" dict (.Values.ingress | default dict) }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- $class := dig "internal" "className" .Values.ingress.className (.Values.ingress | default dict) }}
+  {{- if $class }}
+  ingressClassName: {{ $class }}
+  {{- end }}
+  rules:
+    - host: {{ dig "internal" "host" (printf "internal.%s" (first .Values.ingress.hosts).host) (.Values.ingress | default dict) | quote }}
+      http:
+        paths:
+          {{- range list "/health" "/metrics" "/docs" "/openapi.json" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "agentmesh.api.fullname" $ }}
+                port:
+                  number: {{ $.Values.service.port }}
+          {{- end }}
+{{- end }}

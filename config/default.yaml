@@ -1,0 +1,136 @@
+# AgentMesh Configuration
+
+app:
+  name: "AgentMesh"
+  version: "1.0.0"
+  environment: "production"
+  debug: false
+  log_level: "INFO"
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 4
+  cors_origins:
+    - "http://localhost:3000"
+    - "http://localhost:5173"
+
+database:
+  url: "postgresql+asyncpg://agentmesh:agentmesh@localhost:5432/agentmesh"
+  pool_size: 20
+  max_overflow: 10
+  echo: false
+
+redis:
+  url: "redis://localhost:6379/0"
+  channel_prefix: "agentmesh"
+
+message_bus:
+  backend: "redis"
+  max_message_size: 1048576  # 1MB
+  default_ttl: 3600
+  retry_max_attempts: 3
+  retry_backoff_base: 1.0
+
+sandbox:
+  default_runtime: "docker"
+  docker:
+    image: "agentmesh/sandbox:latest"
+    network: "agentmesh-net"
+    memory_limit: "512m"
+    cpu_limit: 1.0
+    timeout: 300
+  process:
+    timeout: 120
+    max_memory_mb: 512
+
+orchestrator:
+  default_topology: "sequential"
+  max_agents_per_workflow: 50
+  workflow_timeout: 3600
+  auto_retry: true
+  max_retries: 3
+
+security:
+  jwt:
+    secret_key: "${AGENTMESH_JWT_SECRET}"
+    algorithm: "HS256"
+    access_token_expire_minutes: 60
+    refresh_token_expire_days: 7
+  api_key:
+    enabled: true
+    header_name: "X-API-Key"
+  rate_limit:
+    enabled: true
+    requests_per_minute: 100
+  audit:
+    enabled: true
+    log_all_tool_calls: true
+
+providers:
+  openai:
+    api_base: "https://api.openai.com/v1"
+    api_key: "${OPENAI_API_KEY}"
+    default_model: "gpt-5.6-luna"
+  anthropic:
+    api_base: "https://api.anthropic.com"
+    api_key: "${ANTHROPIC_API_KEY}"
+    default_model: "claude-sonnet-5"
+  deepseek:
+    api_base: "https://api.deepseek.com"
+    api_key: "${DEEPSEEK_API_KEY}"
+    default_model: "deepseek-v4-flash"
+  gemini:
+    api_base: "https://generativelanguage.googleapis.com/v1beta/openai"
+    api_key: "${GEMINI_API_KEY}"
+    default_model: "gemini-2.5-pro"
+  qwen:
+    api_base: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+    api_key: "${DASHSCOPE_API_KEY}"
+    default_model: "qwen-max-2025-07-14"
+  zhipu:
+    api_base: "https://open.bigmodel.cn/api/paas/v4"
+    api_key: "${ZHIPUAI_API_KEY}"
+    default_model: "glm-4.5-flash"
+  kimi:
+    api_base: "https://api.moonshot.cn/v1"
+    api_key: "${MOONSHOT_API_KEY}"
+    default_model: "moonshot-v1-auto"
+  minimax:
+    api_base: "https://api.minimax.chat/v1"
+    api_key: "${MINIMAX_API_KEY}"
+    default_model: "abab6.5s-chat"
+  ollama:
+    api_base: "http://localhost:11434/v1"
+    default_model: "llama3.1"
+  local:
+    api_base: "http://localhost:11434/v1"
+    default_model: "qwen3.7-plus"
+  custom:
+    enabled: true
+    allow_arbitrary_endpoints: false
+
+memory:
+  backend: "postgresql"
+  vector_store:
+    enabled: true
+    backend: "pgvector"
+    embedding_dim: 1536
+  session:
+    max_history_tokens: 128000
+    summarize_threshold: 64000
+  cross_session:
+    enabled: true
+    max_shared_context_tokens: 8000
+
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+  tracing:
+    enabled: true
+    exporter: "otlp"
+    endpoint: "http://localhost:4317"
+  health_check:
+    interval: 30
+    timeout: 10

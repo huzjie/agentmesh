@@ -1,0 +1,92 @@
+{{- $autoscaling := .Values.autoscaling | default dict }}
+{{- if dig "enabled" false $autoscaling }}
+{{/*
+Horizontal autoscaling for the API.
+
+Scaling out is only correct when Redis backs the message bus — the in-memory
+fallback cannot route between replicas. This is enforced by
+agentmesh.validateValues in _helpers.tpl.
+
+Note that several pieces of API state are per-replica and in-memory (the
+orchestrator agent registry, workflow execution history, audit records and
+rate-limit counters). Scaling in terminates a pod along with the sessions it
+owns, so the stabilisation window below is deliberately long.
+*/}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "agentmesh.api.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentmesh.componentLabels" (dict "context" . "component" "api") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "agentmesh.api.fullname" . }}
+  minReplicas: {{ $autoscaling.minReplicas }}
+  maxReplicas: {{ $autoscaling.maxReplicas }}
+  metrics:
+    {{- if dig "targetCPUUtilizationPercentage" 0 $autoscaling }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if dig "targetMemoryUtilizationPercentage" 0 $autoscaling }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ $autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+    {{- with dig "customMetrics" (list) $autoscaling }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: {{ dig "behavior" "scaleUp" "stabilizationWindowSeconds" 60 $autoscaling }}
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+      selectPolicy: Max
+    scaleDown:
+      # Long window: terminating a pod drops the WebSocket sessions it owns.
+      stabilizationWindowSeconds: {{ dig "behavior" "scaleDown" "stabilizationWindowSeconds" 600 $autoscaling }}
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120
+      selectPolicy: Min
+{{- end }}
+{{- $pdb := .Values.podDisruptionBudget | default dict }}
+{{- if dig "enabled" true $pdb }}
+---
+{{/*
+Keep a quorum of API pods available during voluntary disruptions such as node
+drains and cluster upgrades.
+*/}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "agentmesh.api.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentmesh.componentLabels" (dict "context" . "component" "api") | nindent 4 }}
+spec:
+  {{- if dig "minAvailable" "" $pdb }}
+  minAvailable: {{ $pdb.minAvailable }}
+  {{- else }}
+  maxUnavailable: {{ dig "maxUnavailable" 1 $pdb }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "agentmesh.componentSelectorLabels" (dict "context" . "component" "api") | nindent 6 }}
+{{- end }}
