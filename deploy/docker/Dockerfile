@@ -1,7 +1,7 @@
 # AgentMesh Dockerfile — Multi-stage build for minimal image size
 
 # ---- Stage 1: Builder ----
-FROM python:3.12-slim AS builder
+FROM python:3.14-slim AS builder
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ COPY src/ src/
 RUN python -m hatchling build
 
 # ---- Stage 2: Runtime ----
-FROM python:3.12-slim AS runtime
+FROM python:3.14-slim AS runtime
 
 LABEL org.opencontainers.image.title="AgentMesh"
 LABEL org.opencontainers.image.description="Enterprise Multi-Agent Cross-Session Collaboration Platform"
